@@ -1,0 +1,35 @@
+config:
+  inputs: |
+    [INPUT]
+        Name              tail
+        Path              /var/log/containers/frontend-*.log,/var/log/containers/thread-web-*.log,/var/log/containers/backend-*.log,/var/log/containers/thread-api-*.log,/var/log/containers/pagereel-web-*.log,/var/log/containers/pagereel-api-*.log
+        multiline.parser  cri
+        Tag               kube.*
+        DB                /var/log/flb_kube.db
+        Mem_Buf_Limit     10MB
+        Skip_Long_Lines   On
+
+  filters: |
+    [FILTER]
+        Name         kubernetes
+        Match        kube.*
+        Merge_Log    On
+        Labels       Off
+        Annotations  Off
+
+    [FILTER]
+        Name         grep
+        Match        kube.*
+        Exclude      log /api/health|kube-probe
+
+  outputs: |
+    [OUTPUT]
+        Name                cloudwatch_logs
+        Match               kube.*
+        region              eu-west-2
+        log_group_name      /k3s/prod/fallback
+        log_group_template  /k3s/prod/$kubernetes['namespace_name']
+        log_stream_prefix   pod-
+        log_stream_template $kubernetes['pod_name'].$kubernetes['container_name']
+        auto_create_group   On
+        log_retention_days  90

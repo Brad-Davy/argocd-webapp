@@ -1,0 +1,58 @@
+# HTTPS (Let's Encrypt via Traefik's "le" resolver) plus a plain-HTTP router that redirects to HTTPS.
+# new.soleinventory.co.uk is for testing before cutover; each host has its own tls entry so a
+# host whose DNS isn't pointed here yet can't block the other's certificate.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app-ingress
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls.certresolver: le
+spec:
+  rules:
+    - host: soleinventory.co.uk
+      http: &frontend
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+    - host: new.soleinventory.co.uk
+      http: *frontend
+  tls:
+    - hosts: [soleinventory.co.uk]
+    - hosts: [new.soleinventory.co.uk]
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app-ingress-http
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd
+spec:
+  rules:
+    - host: soleinventory.co.uk
+      http: &frontend
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+    - host: new.soleinventory.co.uk
+      http: *frontend

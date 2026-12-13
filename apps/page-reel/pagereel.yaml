@@ -1,0 +1,101 @@
+# PageReel on the prod k3s cluster (default namespace, next to SoleInventory and Thread Inventory).
+# Deploys are kubectl against the `prod` context; see the PageReel README "Deploying".
+# pagereel-ingress.yaml goes in once gen-reel.com resolves to the node.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pagereel-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pagereel-api
+spec:
+  replicas: 1          # exactly one: jobs, login limits and storage live in this process and volume
+  strategy:
+    type: Recreate     # the volume is ReadWriteOnce, and two copies must never run at once
+  selector:
+    matchLabels: { app: pagereel-api }
+  template:
+    metadata:
+      labels: { app: pagereel-api }
+    spec:
+      imagePullSecrets: [{ name: ecr-secret }]
+      securityContext:
+        fsGroup: 10001   # the image runs as uid 10001; let it write the volume
+      containers:
+        - name: api
+          image: 147997142362.dkr.ecr.eu-west-2.amazonaws.com/pagereel/backend:20261213-1038
+          env:
+            - { name: APP_URL, value: https://gen-reel.com }
+            - { name: EXTRA_ORIGINS, value: https://www.gen-reel.com }
+            - { name: TRUST_PROXY, value: "2" }   # Traefik, then the frontend's nginx
+            - { name: MEDIA_BUCKET, value: webapps-media-147997142362 }  # videos, b-roll, voice, screenshots; this disk is a cache
+          # ANTHROPIC_API_KEY, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID, FAL_KEY, later STRIPE_SECRET_KEY and
+          # STRIPE_WEBHOOK_SECRET. Created by hand (see README); never in this file.
+          envFrom:
+            - secretRef: { name: pagereel-secrets }
+          ports: [{ containerPort: 8000 }]
+          volumeMounts: [{ name: data, mountPath: /data }]
+          resources:
+            requests: { cpu: 100m, memory: 300Mi }
+            # Chromium and video rendering are heavy. The cap keeps a spike from starving the other apps
+            # on this node: PageReel restarts instead.
+            limits: { memory: 1536Mi }
+          readinessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: pagereel-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pagereel-api
+spec:
+  selector: { app: pagereel-api }
+  ports: [{ port: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pagereel-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: pagereel-web }
+  template:
+    metadata:
+      labels: { app: pagereel-web }
+    spec:
+      imagePullSecrets: [{ name: ecr-secret }]
+      containers:
+        - name: web
+          image: 147997142362.dkr.ecr.eu-west-2.amazonaws.com/pagereel/frontend:20261213-1038
+          env:
+            - { name: BACKEND_URL, value: "http://pagereel-api:8000" }
+          ports: [{ containerPort: 80 }]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 80 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pagereel-web
+spec:
+  selector: { app: pagereel-web }
+  ports: [{ port: 80 }]

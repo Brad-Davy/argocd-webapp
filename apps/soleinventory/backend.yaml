@@ -1,0 +1,61 @@
+# Backend API. Data lives in RDS Postgres (DATABASE_URL from the soleinventory-db secret).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      imagePullSecrets:
+        - name: ecr-secret
+      containers:
+        - name: backend
+          image: 147997142362.dkr.ecr.eu-west-2.amazonaws.com/shoe-reselling/backend:071f92a
+          ports:
+            - containerPort: 8000
+          env:
+            - name: FRONTEND_URL
+              value: https://soleinventory.co.uk
+          envFrom:
+            # SECRET_KEY, ADMIN_KEY, Stripe keys. Created by hand, not in git.
+            - secretRef:
+                name: backend-secrets
+            # DATABASE_URL. Created by tf-webapp/scripts/create-app-dbs.sh.
+            - secretRef:
+                name: soleinventory-db
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 320Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: backend
+  ports:
+    - port: 8000
+      targetPort: 8000

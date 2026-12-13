@@ -1,0 +1,51 @@
+# Apply once gen-reel.com and www.gen-reel.com point at the node (18.171.42.95): Traefik's `le`
+# resolver gets the Let's Encrypt certificates over HTTP, so DNS must resolve first.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pagereel
+  annotations:
+    traefik.ingress.kubernetes.io/router.tls.certresolver: le
+spec:
+  rules:
+    - host: gen-reel.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: pagereel-web, port: { number: 80 } }
+    - host: www.gen-reel.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: pagereel-web, port: { number: 80 } }
+  tls:
+    - hosts: [gen-reel.com, www.gen-reel.com]
+---
+# Plain HTTP: redirect to HTTPS (same middleware as the other apps).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pagereel-http
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd
+spec:
+  rules:
+    - host: gen-reel.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: pagereel-web, port: { number: 80 } }
+    - host: www.gen-reel.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: pagereel-web, port: { number: 80 } }
